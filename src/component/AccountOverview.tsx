@@ -8,7 +8,7 @@ import { formatMoney } from '../lib/money'
 
 export default function AccountOverview() {
   const { user } = useAuth()
-  const { orders, isLoading: ordersLoading, error: ordersError } = useOrder()
+  const { orders, total: orderCount, isLoading: ordersLoading, error: ordersError } = useOrder()
   const { productIds, isLoading: wishlistLoading, error: wishlistError } = useWishlist()
   const { products } = useCatalog()
   const paidTotals = orders
@@ -28,7 +28,7 @@ export default function AccountOverview() {
       <div className="account-stats">
         <article className="account-stat">
           <span className="account-stat__label">Orders</span>
-          <strong className="account-stat__value">{ordersLoading || ordersError ? '—' : orders.length}</strong>
+          <strong className="account-stat__value">{ordersLoading || ordersError ? '—' : orderCount}</strong>
         </article>
         <article className="account-stat">
           <span className="account-stat__label">Total spent</span>

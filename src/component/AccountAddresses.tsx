@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Check, MapPin, Plus, X } from 'lucide-react'
-import type { Database } from '../types/database'
+import type { ApiAddress } from '../types/api'
 import { useAuth } from '../context/useAuth'
-import { isSupabaseConfigured, supabase } from '../lib/supabase'
+import { api, jsonBody } from '../services/api'
 
-type AddressRow = Database['public']['Tables']['addresses']['Row']
+type AddressRow = ApiAddress
 
 interface AddressFormValues {
   label: string
@@ -62,25 +62,20 @@ export default function AccountAddresses() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
   const loadAddresses = useCallback(async () => {
-    if (!isSupabaseConfigured || !supabase || !user) {
+    if (!user) {
       setAddresses([])
-      setLoadError('Address storage is not configured.')
+      setLoadError('Sign in to manage saved addresses.')
       setIsLoading(false)
       return
     }
     setIsLoading(true)
     setLoadError(null)
-    const { data, error } = await supabase
-      .from('addresses')
-      .select('*')
-      .eq('user_id', user.id)
-      .order('is_default', { ascending: false })
-      .order('created_at', { ascending: false })
-    if (error) {
+    try {
+      const { addresses: data } = await api<{ addresses: AddressRow[] }>('/account/addresses')
+      setAddresses(data)
+    } catch {
       setAddresses([])
-      setLoadError('Saved addresses could not be loaded. Apply the latest Supabase migrations and try again.')
-    } else {
-      setAddresses(data ?? [])
+      setLoadError('Saved addresses could not be loaded. Check your connection and try again.')
     }
     setIsLoading(false)
   }, [user])
@@ -105,7 +100,7 @@ export default function AccountAddresses() {
 
   async function saveAddress(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!supabase || !user) return
+    if (!user) return
     setSaving(true)
     setMessage(null)
     setErrorMessage(null)
@@ -124,19 +119,24 @@ export default function AccountAddresses() {
 
     let addressId = editingId
     let saveError: string | null = null
-    if (editingId) {
-      const { error } = await supabase.from('addresses').update(values).eq('id', editingId)
-      if (error) saveError = 'This address could not be updated. Please try again.'
-    } else {
-      const { data, error } = await supabase.from('addresses').insert(values).select('id').single()
-      if (error || !data) saveError = 'This address could not be saved. Please try again.'
-      else addressId = data.id
+    try {
+      if (editingId) {
+        await api(`/account/addresses/${encodeURIComponent(editingId)}`, { method: 'PUT', body: jsonBody(values) })
+      } else {
+        const { address } = await api<{ address: AddressRow }>('/account/addresses', { method: 'POST', body: jsonBody(values) })
+        addressId = address.id
+      }
+    } catch {
+      saveError = editingId ? 'This address could not be updated. Please try again.' : 'This address could not be saved. Please try again.'
     }
 
     if (!saveError && addressId && (form.isDefault || addresses.some((address) => address.id === editingId && address.is_default))) {
       const targetAddressId = form.isDefault ? addressId : null
-      const { error } = await supabase.rpc('set_default_address', { target_address_id: targetAddressId })
-      if (error) saveError = 'The address was saved, but its default status could not be updated.'
+      try {
+        await api('/account/addresses/default', { method: 'POST', body: jsonBody({ target_address_id: targetAddressId }) })
+      } catch {
+        saveError = 'The address was saved, but its default status could not be updated.'
+      }
     }
 
     setSaving(false)
@@ -152,12 +152,12 @@ export default function AccountAddresses() {
   }
 
   async function makeDefault(addressId: string) {
-    if (!supabase) return
     setWorkingId(addressId)
     setErrorMessage(null)
-    const { error } = await supabase.rpc('set_default_address', { target_address_id: addressId })
+    let failed = false
+    try { await api('/account/addresses/default', { method: 'POST', body: jsonBody({ target_address_id: addressId }) }) } catch { failed = true }
     setWorkingId(null)
-    if (error) setErrorMessage('The default address could not be changed. Please try again.')
+    if (failed) setErrorMessage('The default address could not be changed. Please try again.')
     else {
       setMessage('Default address updated.')
       await loadAddresses()
@@ -165,22 +165,21 @@ export default function AccountAddresses() {
   }
 
   async function deleteAddress(address: AddressRow) {
-    if (!supabase) return
     setWorkingId(address.id)
     setErrorMessage(null)
     const nextDefault = address.is_default ? addresses.find((item) => item.id !== address.id) : undefined
     if (nextDefault) {
-      const { error } = await supabase.rpc('set_default_address', { target_address_id: nextDefault.id })
-      if (error) {
+      try { await api('/account/addresses/default', { method: 'POST', body: jsonBody({ target_address_id: nextDefault.id }) }) } catch {
         setWorkingId(null)
         setErrorMessage('The default address could not be reassigned, so this address was kept.')
         return
       }
     }
-    const { error } = await supabase.from('addresses').delete().eq('id', address.id)
+    let failed = false
+    try { await api(`/account/addresses/${encodeURIComponent(address.id)}`, { method: 'DELETE' }) } catch { failed = true }
     setWorkingId(null)
     setConfirmDeleteId(null)
-    if (error) setErrorMessage('This address could not be removed. Please try again.')
+    if (failed) setErrorMessage('This address could not be removed. Please try again.')
     else {
       setMessage('Address removed.')
       await loadAddresses()

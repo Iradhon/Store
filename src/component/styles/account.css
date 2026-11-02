@@ -1,3 +1,4 @@
+
 .account-shell {
   display: grid;
   grid-template-columns: 14rem minmax(0, 1fr);
@@ -5,9 +6,8 @@
   width: min(100% - 2.5rem, 82rem);
   min-height: 31rem;
   margin: 0 auto;
-  padding: 2.5rem 0 5rem;
+  padding: 5.5rem 0 5rem;
 }
-
 .account-sidebar__eyebrow {
   margin: 0 0 0.75rem 0.75rem;
   color: #737373;

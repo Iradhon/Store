@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowLeft, Pencil, Plus, Save, Trash2, X } from 'lucide-react'
-import { supabase } from '../lib/supabase'
-import type { Database } from '../types/database'
+import { api, jsonBody } from '../services/api'
+import type { ApiCategory } from '../types/api'
 import './styles/admin.css'
 
-type Category = Database['public']['Tables']['categories']['Row']
+type Category = ApiCategory
 
 export default function AdminCategories() {
   const [categories, setCategories] = useState<Category[]>([])
@@ -17,17 +17,13 @@ export default function AdminCategories() {
   const [message, setMessage] = useState<string | null>(null)
 
   const loadCategories = useCallback(async () => {
-    if (!supabase) {
-      setError('Supabase is not configured.')
-      setIsLoading(false)
-      return
-    }
     setIsLoading(true)
-    const { data, error: queryError } = await supabase.from('categories').select('*').order('name')
-    if (queryError) setError('Could not load categories. Apply the latest Supabase migration and try again.')
-    else {
-      setCategories(data ?? [])
+    try {
+      const { categories: data } = await api<{ categories: Category[] }>('/admin/categories')
+      setCategories(data)
       setError(null)
+    } catch {
+      setError('Could not load categories. Check your administrator access and try again.')
     }
     setIsLoading(false)
   }, [])
@@ -36,22 +32,25 @@ export default function AdminCategories() {
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!supabase) return setError('Supabase is not configured.')
     const categoryName = name.trim()
     if (!categoryName) return
 
     setIsSaving(true)
     setError(null)
     setMessage(null)
-    const result = editingId
-      ? await supabase.from('categories').update({ name: categoryName }).eq('id', editingId)
-      : await supabase.from('categories').insert({ name: categoryName })
+    let failed = false
+    let duplicate = false
+    try {
+      if (editingId) await api(`/admin/categories/${encodeURIComponent(editingId)}`, { method: 'PUT', body: jsonBody({ name: categoryName }) })
+      else await api('/admin/categories', { method: 'POST', body: jsonBody({ name: categoryName }) })
+    } catch (cause) {
+      failed = true
+      duplicate = cause instanceof Error && cause.message.toLowerCase().includes('already exists')
+    }
     setIsSaving(false)
 
-    if (result.error) {
-      setError(result.error.code === '23505'
-        ? 'A category with that name already exists.'
-        : 'The category could not be saved. Check your permissions and try again.')
+    if (failed) {
+      setError(duplicate ? 'A category with that name already exists.' : 'The category could not be saved. Check your permissions and try again.')
       return
     }
 
@@ -74,12 +73,13 @@ export default function AdminCategories() {
   }
 
   async function deleteCategory(category: Category) {
-    if (!supabase || !window.confirm(`Delete “${category.name}”? Products assigned to this category must be moved first.`)) return
+    if (!window.confirm(`Delete “${category.name}”? Products assigned to this category must be moved first.`)) return
     setError(null)
     setMessage(null)
-    const { error: deleteError } = await supabase.from('categories').delete().eq('id', category.id)
-    if (deleteError) {
-      setError(deleteError.code === '23503'
+    try {
+      await api(`/admin/categories/${encodeURIComponent(category.id)}`, { method: 'DELETE' })
+    } catch (deleteError) {
+      setError(deleteError instanceof Error && deleteError.message.includes('Move products')
         ? 'This category is assigned to products. Reassign those products before deleting it.'
         : 'The category could not be deleted. Check your permissions and try again.')
       return

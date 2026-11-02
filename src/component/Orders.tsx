@@ -8,7 +8,7 @@ import './styles/orders.css'
 export default function Orders() {
   const location = useLocation()
   const orderBasePath = location.pathname.startsWith('/account') ? '/account/orders' : '/orders'
-  const { orders, isLoading, error, refresh } = useOrder()
+  const { orders, total, isLoading, error, refresh, loadMore } = useOrder()
   const { user } = useAuth()
 
   if (!user) {
@@ -23,11 +23,11 @@ export default function Orders() {
     )
   }
 
-  if (isLoading) {
+  if (isLoading && orders.length === 0) {
     return <section className="orders-page" aria-live="polite">Loading order history…</section>
   }
 
-  if (error) {
+  if (error && orders.length === 0) {
     return (
       <section className="orders-page">
         <div className="orders-container orders-empty" role="alert">
@@ -64,7 +64,7 @@ export default function Orders() {
         <div className="orders-header">
           <div>
             <h1 className="orders-title">Order History</h1>
-            <p className="orders-subtitle">{orders.length} {orders.length === 1 ? 'order' : 'orders'}</p>
+            <p className="orders-subtitle">{total} {total === 1 ? 'order' : 'orders'}</p>
           </div>
           <Link to="/products" className="orders-shop-link"><span>Browse Products</span><ArrowRight size={16} /></Link>
         </div>
@@ -121,6 +121,8 @@ export default function Orders() {
             </article>
           ))}
         </div>
+        {error && <p className="orders-empty" role="alert">{error}</p>}
+        {orders.length < total && <div className="product-load-more"><button className="product-load-more__btn" type="button" onClick={() => void loadMore()} disabled={isLoading}>{isLoading ? 'Loading…' : 'Load More Orders'}</button><p className="product-load-more__count">Showing {orders.length} of {total} orders</p></div>}
       </div>
     </div>
   )

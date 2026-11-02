@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Boxes, Plus, ShoppingCart, Tag } from 'lucide-react'
-import { supabase } from '../lib/supabase'
+import { api } from '../services/api'
 import './styles/admin.css'
 
 interface DashboardCounts {
@@ -21,26 +21,11 @@ export default function AdminDashboard() {
   useEffect(() => {
     let active = true
     async function loadCounts() {
-      if (!supabase) {
-        setError('Supabase is not configured.')
-        setIsLoading(false)
-        return
-      }
-      const [products, orders, pendingOrders, categories] = await Promise.all([
-        supabase.from('products').select('id', { count: 'exact', head: true }),
-        supabase.from('orders').select('id', { count: 'exact', head: true }),
-        supabase.from('orders').select('id', { count: 'exact', head: true }).eq('fulfillment_status', 'unfulfilled'),
-        supabase.from('categories').select('id', { count: 'exact', head: true }),
-      ])
+      let result: DashboardCounts | null = null
+      try { result = await api<DashboardCounts>('/admin/dashboard') } catch {}
       if (!active) return
-      const failed = [products, orders, pendingOrders, categories].some((result) => result.error)
-      if (failed) setError('Some dashboard totals could not be loaded. Apply the latest Supabase migration and try again.')
-      setCounts({
-        products: products.count ?? 0,
-        orders: orders.count ?? 0,
-        pendingOrders: pendingOrders.count ?? 0,
-        categories: categories.count ?? 0,
-      })
+      if (!result) setError('Dashboard totals could not be loaded. Refresh and try again.')
+      else setCounts(result)
       setIsLoading(false)
     }
     void loadCounts()

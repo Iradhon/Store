@@ -2,19 +2,21 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, ImagePlus, Pencil, Plus, Save, Search, Trash2, X } from 'lucide-react'
 import { useCatalog } from '../context/useCatalog'
-import { useAuth } from '../context/useAuth'
-import { supabase } from '../lib/supabase'
 import { mapProduct } from '../services/productService'
+import { api, jsonBody } from '../services/api'
 import { formatMoney } from '../lib/money'
 import type { Product } from '../types'
-import type { Database } from '../types/database'
 import './styles/admin.css'
 
-type ProductInsert = Database['public']['Tables']['products']['Insert']
-type Category = Database['public']['Tables']['categories']['Row']
+type Category = { id: string; name: string; created_at: string }
+interface ProductWrite {
+  name: string; slug: string; sku: string | null; category: string; description: string
+  image_url: string | null; image_urls: string[]; price_minor: number; currency: string
+  inventory_quantity: number; featured: boolean; is_published: boolean
+}
 interface LocalImage { file: File; previewUrl: string }
 
-const allowedImageTypes = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif'])
+const allowedImageTypes = new Set(['image/jpeg', 'image/png', 'image/webp'])
 const maxImageSizeBytes = 5 * 1024 * 1024
 const maxProductImages = 10
 
@@ -92,7 +94,6 @@ function toProductForm(product: Product): ProductForm {
 }
 
 export default function AdminCatalog() {
-  const { user } = useAuth()
   const { refresh: refreshPublicCatalog } = useCatalog()
   const [searchParams, setSearchParams] = useSearchParams()
   const [products, setProducts] = useState<Product[]>([])
@@ -102,6 +103,8 @@ export default function AdminCatalog() {
   const [imageUrlDraft, setImageUrlDraft] = useState('')
   const [editingId, setEditingId] = useState<string | null>(null)
   const [search, setSearch] = useState('')
+  const [page, setPage] = useState(1)
+  const [totalProducts, setTotalProducts] = useState(0)
   const [isFormOpen, setIsFormOpen] = useState(false)
   const [isLoading, setIsLoading] = useState(true)
   const [isSaving, setIsSaving] = useState(false)
@@ -110,22 +113,20 @@ export default function AdminCatalog() {
   const localPreviewUrls = useRef(new Set<string>())
 
   const loadProducts = useCallback(async () => {
-    if (!supabase) {
-      setError('Supabase is not configured.')
-      setIsLoading(false)
-      return
-    }
     setIsLoading(true)
-    const [productResult, categoryResult] = await Promise.all([
-      supabase.from('products').select('*').order('created_at', { ascending: false }),
-      supabase.from('categories').select('*').order('name'),
+    const [productResult, categoryResult] = await Promise.allSettled([
+      api<{ products: Parameters<typeof mapProduct>[0][]; total: number }>(`/admin/products?limit=25&page=${page}&search=${encodeURIComponent(search.trim())}`),
+      api<{ categories: Category[] }>('/admin/categories'),
     ])
-    if (productResult.error) setError('Could not load products. Check your catalog permissions and Supabase configuration.')
-    else setProducts((productResult.data ?? []).map(mapProduct))
-    if (categoryResult.error) setError('Could not load categories. Apply the latest Supabase migration and try again.')
-    else setCategories(categoryResult.data ?? [])
+    if (productResult.status === 'fulfilled') {
+      setProducts(productResult.value.products.map(mapProduct))
+      setTotalProducts(productResult.value.total)
+    }
+    else setError('Could not load products. Check your administrator access and try again.')
+    if (categoryResult.status === 'fulfilled') setCategories(categoryResult.value.categories)
+    else setError('Could not load categories. Check your administrator access and try again.')
     setIsLoading(false)
-  }, [])
+  }, [page, search])
 
   useEffect(() => { void loadProducts() }, [loadProducts])
 
@@ -145,10 +146,7 @@ export default function AdminCatalog() {
     }
   }, [searchParams, setSearchParams])
 
-  const filteredProducts = products.filter((product) => {
-    const query = search.trim().toLocaleLowerCase()
-    return !query || product.name.toLocaleLowerCase().includes(query) || product.sku?.toLocaleLowerCase().includes(query)
-  })
+  const filteredProducts = products
 
   function beginCreate() {
     clearLocalImages()
@@ -225,7 +223,7 @@ export default function AdminCatalog() {
     const nextImages: LocalImage[] = []
     for (const file of selectedFiles) {
       if (!allowedImageTypes.has(file.type)) {
-        setError('Use a JPEG, PNG, WebP, or GIF image file.')
+      setError('Use a JPEG, PNG, or WebP image file.')
         continue
       }
       if (file.size > maxImageSizeBytes) {
@@ -252,8 +250,6 @@ export default function AdminCatalog() {
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!supabase) return setError('Supabase is not configured.')
-
     const currency = form.currency.trim().toUpperCase()
     const priceMinor = minorUnitsFromPrice(form.price, currency)
     const inventoryQuantity = Number(form.inventoryQuantity)
@@ -269,21 +265,15 @@ export default function AdminCatalog() {
     const uploadedImageUrls: string[] = []
     const uploadedImagePaths: string[] = []
     try {
-      if (localImages.length && !user?.id) throw new Error('Sign in again before uploading product images.')
       for (const { file } of localImages) {
-        const extension = file.type === 'image/jpeg' ? 'jpg' : file.type.split('/')[1]
-        const path = `${user!.id}/${crypto.randomUUID()}.${extension}`
-        const { error: uploadError } = await supabase.storage.from('product-images').upload(path, file, {
-          cacheControl: '3600',
-          contentType: file.type,
-          upsert: false,
-        })
-        if (uploadError) throw new Error('Image upload failed. Apply the latest Supabase migrations and check storage permissions.')
-        uploadedImagePaths.push(path)
-        uploadedImageUrls.push(supabase.storage.from('product-images').getPublicUrl(path).data.publicUrl)
+        const body = new FormData()
+        body.append('image', file)
+        const uploaded = await api<{ imageUrl: string; storagePath: string }>('/admin/product-images', { method: 'POST', body })
+        uploadedImagePaths.push(uploaded.storagePath)
+        uploadedImageUrls.push(uploaded.imageUrl)
       }
     } catch (uploadError) {
-      if (uploadedImagePaths.length) await supabase.storage.from('product-images').remove(uploadedImagePaths)
+      await Promise.allSettled(uploadedImagePaths.map((path) => api('/admin/product-images', { method: 'DELETE', body: jsonBody({ path }) })))
       setIsSaving(false)
       setError(uploadError instanceof Error ? uploadError.message : 'One or more images could not be uploaded.')
       return
@@ -291,7 +281,7 @@ export default function AdminCatalog() {
 
     const imageUrls = [...form.imageUrls, ...uploadedImageUrls]
 
-    const payload: ProductInsert = {
+    const payload: ProductWrite = {
       name: form.name.trim(),
       slug,
       sku: form.sku.trim() || null,
@@ -306,18 +296,18 @@ export default function AdminCatalog() {
       is_published: form.isPublished,
     }
 
-    const result = editingId
-      ? await supabase.from('products').update(payload).eq('id', editingId)
-      : await supabase.from('products').insert(payload)
+    let saveError: unknown = null
+    try {
+      if (editingId) await api(`/admin/products/${encodeURIComponent(editingId)}`, { method: 'PUT', body: jsonBody(payload) })
+      else await api('/admin/products', { method: 'POST', body: jsonBody(payload) })
+    } catch (cause) { saveError = cause }
     setIsSaving(false)
 
-    if (result.error) {
-      if (uploadedImagePaths.length) await supabase.storage.from('product-images').remove(uploadedImagePaths)
-      setError(result.error.code === '23505'
+    if (saveError) {
+      await Promise.allSettled(uploadedImagePaths.map((path) => api('/admin/product-images', { method: 'DELETE', body: jsonBody({ path }) })))
+      setError(saveError instanceof Error && saveError.message.includes('already exists')
         ? 'That product slug or SKU is already in use. You can change either in advanced options.'
-        : result.error.code === '42703' || result.error.code === 'PGRST204'
-          ? 'Apply the latest Supabase migrations before saving products.'
-          : 'The product could not be saved. Check your fields and catalog permissions.')
+        : saveError instanceof Error ? saveError.message : 'The product could not be saved. Check your fields and administrator access.')
       return
     }
     setMessage(editingId ? 'Product updated.' : 'Product added.')
@@ -328,11 +318,10 @@ export default function AdminCatalog() {
   }
 
   async function deleteProduct(product: Product) {
-    if (!supabase || !window.confirm(`Delete "${product.name}"? This action cannot be undone.`)) return
+    if (!window.confirm(`Delete "${product.name}"? This action cannot be undone.`)) return
     setError(null)
     setMessage(null)
-    const { error: deleteError } = await supabase.from('products').delete().eq('id', product.id)
-    if (deleteError) {
+    try { await api(`/admin/products/${encodeURIComponent(product.id)}`, { method: 'DELETE' }) } catch {
       setError('The product could not be deleted. Check your catalog permissions and try again.')
       return
     }
@@ -371,7 +360,7 @@ export default function AdminCatalog() {
                 <input type="url" inputMode="url" placeholder="https://example.com/image.jpg" value={imageUrlDraft} onChange={(event) => setImageUrlDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); addImageUrl() } }} aria-label="Product image URL" />
                 <button className="admin-image-add" type="button" onClick={addImageUrl} disabled={!imageUrlDraft.trim() || form.imageUrls.length + localImages.length >= maxProductImages} aria-label="Add image URL"><Plus size={19} /></button>
               </div>
-              <label className="admin-local-upload"><ImagePlus size={17} /><span>Upload from device</span><small>JPEG, PNG, WebP, or GIF - 5 MB max</small><input type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple disabled={form.imageUrls.length + localImages.length >= maxProductImages} onChange={(event) => { addLocalImages(event.currentTarget.files); event.currentTarget.value = '' }} /></label>
+              <label className="admin-local-upload"><ImagePlus size={17} /><span>Upload from device</span><small>JPEG, PNG, or WebP - 5 MB max</small><input type="file" accept="image/jpeg,image/png,image/webp" multiple disabled={form.imageUrls.length + localImages.length >= maxProductImages} onChange={(event) => { addLocalImages(event.currentTarget.files); event.currentTarget.value = '' }} /></label>
               {(form.imageUrls.length > 0 || localImages.length > 0) && <div className="admin-image-previews">{form.imageUrls.map((url, index) => <div className="admin-image-preview" key={`${url}-${index}`}><img src={url} alt={`Product image ${index + 1}`} /><button type="button" onClick={() => setForm((current) => ({ ...current, imageUrls: current.imageUrls.filter((_, imageIndex) => imageIndex !== index) }))} aria-label={`Remove image ${index + 1}`}><X size={16} /></button></div>)}{localImages.map((image, index) => <div className="admin-image-preview" key={image.previewUrl}><img src={image.previewUrl} alt={`Uploaded product image ${form.imageUrls.length + index + 1}`} /><button type="button" onClick={() => removeLocalImage(index)} aria-label={`Remove uploaded image ${form.imageUrls.length + index + 1}`}><X size={16} /></button></div>)}</div>}
               <small className="admin-field-hint">Use a URL or upload an image. Up to 10 images; the first is used in product listings.</small>
             </fieldset>
@@ -401,13 +390,13 @@ export default function AdminCatalog() {
           {message && <p className="admin-success" role="status">{message}</p>}
 
           <div className="admin-toolbar">
-            <label className="admin-search"><Search size={18} /><input type="search" placeholder="Search products..." value={search} onChange={(event) => setSearch(event.target.value)} aria-label="Search products" /></label>
-            <span className="admin-muted">{products.length} {products.length === 1 ? 'product' : 'products'}</span>
+            <label className="admin-search"><Search size={18} /><input type="search" placeholder="Search products..." value={search} onChange={(event) => { setSearch(event.target.value); setPage(1) }} aria-label="Search products" /></label>
+            <span className="admin-muted">{totalProducts} {totalProducts === 1 ? 'product' : 'products'}</span>
           </div>
 
           <div className="admin-panel admin-table-wrap">
             {isLoading ? <p className="admin-table-message" role="status">Loading products...</p> : filteredProducts.length === 0 ? (
-              <div className="admin-table-message"><h2>{products.length ? 'No matching products' : 'No products yet'}</h2><p>{products.length ? 'Try another search.' : 'Add your first product to the catalog.'}</p></div>
+              <div className="admin-table-message"><h2>{search ? 'No matching products' : 'No products yet'}</h2><p>{search ? 'Try another search.' : 'Add your first product to the catalog.'}</p></div>
             ) : (
               <table className="admin-table admin-products-table">
                 <thead><tr><th>Image</th><th>Name</th><th>Price</th><th>Stock</th><th>Actions</th></tr></thead>
@@ -423,6 +412,7 @@ export default function AdminCatalog() {
               </table>
             )}
           </div>
+          {totalProducts > 25 && <div className="admin-toolbar"><button className="admin-button" type="button" disabled={page <= 1 || isLoading} onClick={() => setPage((current) => current - 1)}>Previous</button><span className="admin-muted">Page {page} of {Math.ceil(totalProducts / 25)}</span><button className="admin-button" type="button" disabled={page >= Math.ceil(totalProducts / 25) || isLoading} onClick={() => setPage((current) => current + 1)}>Next</button></div>}
         </>
       )}
     </div>

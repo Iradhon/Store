@@ -1,24 +1,61 @@
 import { Link, useLocation, useParams } from 'react-router-dom'
 import { ArrowLeft, CreditCard, MapPin, Package } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { useOrder } from '../context/useOrder'
+import { mapOrderResponse, type OrderResponseRow } from '../services/orderService'
+import { api } from '../services/api'
+import { useAuth } from '../context/useAuth'
+import type { Order } from '../types'
 import { formatMoney } from '../lib/money'
 import './styles/orderSuccess.css'
 
 export default function OrderDetails() {
   const location = useLocation()
-  const ordersPath = location.pathname.startsWith('/account') ? '/account/orders' : '/orders'
+  const isAdminDetail = location.pathname.startsWith('/admin/orders/')
+  const ordersPath = location.pathname.startsWith('/account') ? '/account/orders' : isAdminDetail ? '/admin/orders' : '/orders'
   const { orderId } = useParams<{ orderId: string }>()
   const { getOrder, isLoading, error } = useOrder()
-  const order = orderId ? getOrder(orderId) : undefined
+  const { user } = useAuth()
+  const [adminResult, setAdminResult] = useState<{ id: string; order?: Order; error?: string; loading: boolean } | null>(null)
+  const [customerResult, setCustomerResult] = useState<{ id: string; order?: Order; error?: string; loading: boolean } | null>(null)
 
-  if (isLoading) return <div className="order-success-page" role="status">Loading order…</div>
+  useEffect(() => {
+    if (!isAdminDetail || !orderId) return
+    let active = true
+    setAdminResult({ id: orderId, loading: true })
+    void api<{ order: OrderResponseRow }>(`/admin/orders/${encodeURIComponent(orderId)}`)
+      .then(({ order: row }) => { if (active) setAdminResult({ id: orderId, order: mapOrderResponse(row), loading: false }) })
+      .catch((cause) => { if (active) setAdminResult({ id: orderId, error: cause instanceof Error ? cause.message : 'This order could not be loaded.', loading: false }) })
+    return () => { active = false }
+  }, [isAdminDetail, orderId])
 
-  if (error || !order) {
+  const cachedOrder = orderId ? getOrder(orderId) : undefined
+  useEffect(() => {
+    if (isAdminDetail || isLoading || !user || !orderId || cachedOrder) return
+    let active = true
+    setCustomerResult({ id: orderId, loading: true })
+    void api<{ order: OrderResponseRow }>(`/orders/${encodeURIComponent(orderId)}`)
+      .then(({ order: row }) => { if (active) setCustomerResult({ id: orderId, order: mapOrderResponse(row), loading: false }) })
+      .catch((cause) => { if (active) setCustomerResult({ id: orderId, error: cause instanceof Error ? cause.message : 'This order could not be loaded.', loading: false }) })
+    return () => { active = false }
+  }, [cachedOrder, isAdminDetail, isLoading, orderId, user])
+
+  const adminMatches = adminResult?.id === orderId ? adminResult : null
+  const customerMatches = customerResult?.id === orderId ? customerResult : null
+  const order = isAdminDetail ? adminMatches?.order : cachedOrder ?? customerMatches?.order
+  const loading = isAdminDetail
+    ? !adminMatches || adminMatches.loading
+    : isLoading || Boolean(user && orderId && !cachedOrder && (!customerMatches || customerMatches.loading))
+  const detailError = isAdminDetail ? adminMatches?.error : error ?? customerMatches?.error
+
+  if (loading) return <div className="order-success-page" role="status">Loading order…</div>
+
+  if (detailError || !order) {
     return (
       <div className="order-success-page">
         <div className="order-not-found-card">
           <h1>Order not found</h1>
-          <p>{error ?? 'This order is unavailable for the signed-in account.'}</p>
+          <p>{detailError ?? 'This order is unavailable for the signed-in account.'}</p>
           <Link to={ordersPath} className="btn-primary">View Order History</Link>
         </div>
       </div>

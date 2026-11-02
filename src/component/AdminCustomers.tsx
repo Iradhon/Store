@@ -1,53 +1,30 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ArrowLeft, Search } from 'lucide-react'
 import { Link } from 'react-router-dom'
-import { supabase } from '../lib/supabase'
+import { api } from '../services/api'
 import './styles/admin.css'
 
-interface Customer {
-  id: string
-  display_name: string | null
-  phone: string | null
-  created_at: string
-}
+interface Customer { id: string; display_name: string | null; phone: string | null; created_at: string }
 
 export default function AdminCustomers() {
   const [customers, setCustomers] = useState<Customer[]>([])
   const [search, setSearch] = useState('')
+  const [total, setTotal] = useState(0)
+  const [page, setPage] = useState(1)
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
     let active = true
-    async function loadCustomers() {
-      if (!supabase) {
-        setError('Supabase is not configured.')
-        setIsLoading(false)
-        return
-      }
-      const { data, error: queryError } = await supabase
-        .from('profiles')
-        .select('id, display_name, phone, created_at')
-        .eq('role', 'customer')
-        .order('created_at', { ascending: false })
-      if (!active) return
-      if (queryError) setError('Could not load customer profiles. Apply the latest Supabase migration and try again.')
-      else setCustomers(data ?? [])
-      setIsLoading(false)
-    }
-    void loadCustomers()
+    setIsLoading(true)
+    const params = new URLSearchParams({ page: String(page), limit: '25' })
+    if (search.trim()) params.set('search', search.trim())
+    void api<{ customers: Customer[]; total: number }>(`/admin/customers?${params}`)
+      .then((result) => { if (active) { setCustomers(result.customers); setTotal(result.total); setError(null) } })
+      .catch(() => { if (active) setError('Could not load customer profiles. Check your administrator access and try again.') })
+      .finally(() => { if (active) setIsLoading(false) })
     return () => { active = false }
-  }, [])
-
-  const filteredCustomers = useMemo(() => {
-    const term = search.trim().toLowerCase()
-    if (!term) return customers
-    return customers.filter((customer) =>
-      (customer.display_name ?? '').toLowerCase().includes(term)
-      || (customer.phone ?? '').toLowerCase().includes(term)
-      || customer.id.toLowerCase().includes(term),
-    )
-  }, [customers, search])
+  }, [page, search])
 
   return (
     <section className="admin-section">
@@ -56,16 +33,16 @@ export default function AdminCustomers() {
       </header>
       {error && <p className="admin-alert" role="alert">{error}</p>}
       <div className="admin-toolbar">
-        <label className="admin-search"><Search size={18} /><input type="search" placeholder="Search customers..." value={search} onChange={(event) => setSearch(event.target.value)} aria-label="Search customers" /></label>
-        <span className="admin-muted">{customers.length} {customers.length === 1 ? 'customer' : 'customers'}</span>
+        <label className="admin-search"><Search size={18} /><input type="search" placeholder="Search customers..." value={search} onChange={(event) => { setSearch(event.target.value); setPage(1) }} aria-label="Search customers" /></label>
+        <span className="admin-muted">{total} {total === 1 ? 'customer' : 'customers'}</span>
       </div>
       <div className="admin-panel admin-table-wrap">
-        {isLoading ? <p className="admin-table-message" role="status">Loading customers...</p> : filteredCustomers.length === 0 ? (
-          <div className="admin-table-message"><h2>{customers.length ? 'No matching customers' : 'No customer accounts yet'}</h2><p>{customers.length ? 'Try another search.' : 'Customer accounts will appear here after sign-up.'}</p></div>
+        {isLoading ? <p className="admin-table-message" role="status">Loading customers...</p> : customers.length === 0 ? (
+          <div className="admin-table-message"><h2>{search ? 'No matching customers' : 'No customer accounts yet'}</h2><p>{search ? 'Try another search.' : 'Customer accounts will appear here after sign-up.'}</p></div>
         ) : (
           <table className="admin-table">
             <thead><tr><th>Customer</th><th>Phone</th><th>Customer ID</th><th>Joined</th></tr></thead>
-            <tbody>{filteredCustomers.map((customer) => (
+            <tbody>{customers.map((customer) => (
               <tr key={customer.id}>
                 <td><strong>{customer.display_name || 'Unnamed customer'}</strong></td>
                 <td>{customer.phone || '—'}</td>
@@ -76,6 +53,7 @@ export default function AdminCustomers() {
           </table>
         )}
       </div>
+      {total > 25 && <div className="admin-toolbar"><button className="admin-button" type="button" disabled={page <= 1} onClick={() => setPage((current) => current - 1)}>Previous</button><span className="admin-muted">Page {page} of {Math.ceil(total / 25)}</span><button className="admin-button" type="button" disabled={page >= Math.ceil(total / 25)} onClick={() => setPage((current) => current + 1)}>Next</button></div>}
     </section>
   )
 }

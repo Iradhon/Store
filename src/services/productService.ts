@@ -1,8 +1,8 @@
 import type { Product } from '../types'
-import type { Database } from '../types/database'
-import { isSupabaseConfigured, supabase } from '../lib/supabase'
+import type { ApiProductRow } from '../types/api'
+import { api } from './api'
 
-type ProductRow = Database['public']['Tables']['products']['Row']
+type ProductRow = ApiProductRow
 
 export function mapProduct(row: ProductRow): Product {
   return {
@@ -25,13 +25,14 @@ export function mapProduct(row: ProductRow): Product {
 }
 
 export async function getPublishedProducts(): Promise<Product[]> {
-  if (!isSupabaseConfigured || !supabase) throw new Error('The product catalog is not configured.')
+  const result = await api<{ products: ProductRow[] }>('/products?limit=100&page=1')
+  return result.products.map(mapProduct)
+}
 
-  const { data, error } = await supabase
-    .from('products')
-    .select('*')
-    .eq('is_published', true)
-    .order('created_at', { ascending: false })
-  if (error) throw new Error('The product catalog could not be loaded.')
-  return (data ?? []).map(mapProduct)
+export async function searchPublishedProducts(input: { page: number; limit: number; search: string; category: string; sort: string }) {
+  const params = new URLSearchParams({ page: String(input.page), limit: String(input.limit), sort: input.sort })
+  if (input.search.trim()) params.set('search', input.search.trim())
+  if (input.category) params.set('category', input.category)
+  const result = await api<{ products: ProductRow[]; total: number }>(`/products?${params}`)
+  return { products: result.products.map(mapProduct), total: result.total }
 }

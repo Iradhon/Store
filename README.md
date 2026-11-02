@@ -1,20 +1,29 @@
 # Storefront
 
-A React and TypeScript storefront backed by Supabase Auth and Postgres. The catalog contains no seeded or fallback products; publish the store's actual product records before opening the site to customers.
+React and Vite provide the storefront and admin interface. A Node.js and Express API now owns account sessions, authorization, catalog changes, account data, order reads, and fulfillment updates. Supabase Auth, Postgres, Row Level Security, and Storage remain the data services; the browser no longer connects to Supabase directly.
 
-## Current behavior
+Checkout remains deliberately disabled. This migration does not add a payment provider, create orders, or charge customers. Guest carts stay in the browser; signed-in customer carts are stored under their account and both are checked against current server product prices and stock.
 
-- Email/password sign-up, sign-in, sign-out, and password reset use Supabase Auth.
-- Published products load from Postgres. Admins manage products at `/admin/products`.
-- Profiles and order history are scoped to the signed-in account by Postgres row-level security.
-- The database has order and line-item tables, but client-side order creation is intentionally disabled.
-- Checkout is closed until the owner chooses a payment provider, launch market, currency, tax rules, and delivery rules. No payment or order is created by the current checkout page.
+## Local setup
 
-## Configure Supabase
+1. Install Node.js 20.19+ or 22.12+, then install workspace packages:
 
-1. Use the Supabase project referenced in `supabase/config.toml`, or update that project reference if the project changes.
-2. Copy `.env.example` to `.env` and set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` from the project's Connect dialog. A publishable key is intended for browser use; never put a Supabase secret or service-role key in a `VITE_*` variable.
-3. Apply the migration with the Supabase CLI:
+   ```powershell
+   npm install
+   ```
+
+2. Copy `.env.example` to `.env` in the project root. `VITE_API_BASE_URL=/api` uses Vite's same-origin proxy during development.
+
+3. Copy `server/.env.example` to `server/.env` and set:
+   - `CLIENT_URL=http://localhost:5173`
+   - `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` from the Supabase project
+   - `CSRF_SECRET` to a fresh random secret of at least 32 characters
+
+   Do not put the Supabase key in a `VITE_*` variable. Do not configure a Supabase service-role key; requests use the signed-in user's JWT so database RLS remains active.
+
+4. In Supabase Auth URL Configuration, allow `http://localhost:5173/auth` for development. Set production site and redirect URLs before sending production confirmation and password reset emails.
+
+5. Apply outstanding migrations only after reviewing the linked project's migration history and schema:
 
    ```powershell
    npx supabase login
@@ -23,33 +32,41 @@ A React and TypeScript storefront backed by Supabase Auth and Postgres. The cata
    npx supabase db push
    ```
 
-   Review the remote migration history before pushing. This repository replaces the earlier migration files; if the linked project reports applied versions that are missing locally, stop and reconcile the history deliberately. Do not reset the project or mark old migrations applied without checking the live schema and data.
+   The new `20261030000000_server_api_access.sql` migration exposes only categories with published products to the storefront and gives admins permission to update only order fulfillment status. Do not reset a database or mark migrations applied without checking existing data.
 
-4. In Supabase Auth URL Configuration, set the deployed site URL and the allowed redirect URLs. Configure a production email sender before enabling account registration and password recovery for customers.
-5. Create and verify the first operator account. In the SQL Editor, promote only that account using its auth user ID:
+6. Start the client and API together:
 
-   ```sql
-   update public.profiles
-   set role = 'admin'
-   where id = '<auth-user-uuid>';
+   ```powershell
+   npm run dev
    ```
 
-   Role changes are not available through the browser. Database policies remain the authority for product writes.
-6. Sign in with that account and use `/admin/products` to add genuine product descriptions, images, inventory, prices, and ISO currency codes. Products are drafts until published.
+   Use `npm run dev:client` or `npm run dev:server` to start one process. The API health endpoint is `/api/health`.
 
-## Local development
+## Admin setup
 
-```powershell
-npm install
-npm run dev
+Create and confirm an operator account, then promote its profile from the Supabase SQL Editor using the verified Auth user ID:
+
+```sql
+update public.profiles
+set role = 'admin'
+where id = '<auth-user-uuid>';
 ```
 
-If Supabase environment variables are missing, account access and the live catalog report that they are unavailable. The app does not fall back to mock accounts or sample products.
+The role is never accepted from browser input. Admin APIs check the profile role and database policies enforce the same restriction.
 
-## Production work still required
+## Deployment notes
 
-- Choose the payment provider and implement its server-side checkout session, verified webhook, idempotency, refunds, and payment-state transitions. The database intentionally grants no client insert or update access to orders.
-- Confirm supported countries, store currency, tax calculation, shipping prices and coverage, returns, privacy terms, and fulfillment ownership. Do not treat the cart subtotal as a final order total.
-- Add inventory reservation and server-side price validation when checkout is implemented.
-- Configure and test production email delivery, auth redirect URLs, backups, monitoring, deployment, and rollback procedures.
-- Review the migration and row-level security policies in the target Supabase project before applying them to any database that already contains production data.
+- Build both applications with `npm run build`; run the API using `npm start`.
+- Deploy the Vite `dist/` output as the frontend and the `server/` workspace as the API.
+- In production, serve `/api` through the same site or a same-site reverse proxy so HttpOnly cookies and CSRF checks work predictably. Set `CLIENT_URL` to the exact frontend origin and `NODE_ENV=production`.
+- Configure HTTPS, Supabase Auth email delivery and redirects, secrets, database backups, monitoring, and a rollback plan before launch.
+- The API does not expose order creation. Choose the payment provider, sales market, currency, tax, shipping, refund, and inventory reservation rules before implementing checkout and verified payment webhooks.
+
+## Verification
+
+```powershell
+npm run lint
+npm run build
+npm test --workspace=server
+npm audit
+```

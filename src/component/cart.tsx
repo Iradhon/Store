@@ -18,13 +18,14 @@ export default function Cart() {
     clearCart,
   } = useCart()
 
-  if (items.length > 0 && isCatalogLoading) {
+  if (isCatalogLoading) {
     return <section className="cart-page" role="status">Checking your cart against the current catalog…</section>
   }
 
   if (items.length === 0) {
     return (
       <section className="cart-page" aria-labelledby="cart-title">
+        {cartNotice && <p className="cart-notice" role="alert">{cartNotice} <button type="button" onClick={clearCartNotice}>Dismiss</button></p>}
         <div className="cart-empty">
           <div className="cart-empty__icon" aria-hidden="true"><ShoppingBag size={32} /></div>
           <h1 id="cart-title" className="cart-empty__title">Your Cart is Empty</h1>

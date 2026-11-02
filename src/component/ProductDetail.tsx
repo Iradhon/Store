@@ -8,6 +8,9 @@ import { useAuth } from '../context/useAuth'
 import { useWishlist } from '../context/useWishlist'
 import { formatMoney } from '../lib/money'
 import { getAddToCartFeedback } from '../lib/cartFeedback'
+import { api } from '../services/api'
+import { mapProduct } from '../services/productService'
+import type { ApiProductRow } from '../types/api'
 import ProductCard from './ProductCard'
 import './styles/productDetail.css'
 import './styles/product.css'
@@ -19,7 +22,9 @@ export default function ProductDetail() {
   const quantity = quantitySelection.productId === id ? quantitySelection.value : 1
   const [toastMessage, setToastMessage] = useState<string | null>(null)
   const [toastTone, setToastTone] = useState<'success' | 'alert'>('success')
-  const { products, isLoading, error } = useCatalog()
+  const { products, isLoading } = useCatalog()
+  const [fallbackProduct, setFallbackProduct] = useState<Product | null>(null)
+  const [fallbackLoading, setFallbackLoading] = useState(false)
   const { addToCart, items } = useCart()
   const { user } = useAuth()
   const { isWishlisted, pendingProductIds, toggleProduct } = useWishlist()
@@ -30,10 +35,24 @@ export default function ProductDetail() {
     setSelectedImageIndex(0)
   }, [id])
 
-  if (isLoading) return <div className="product-not-found" role="status">Loading product…</div>
-  if (error) return <div className="product-not-found" role="alert">{error}</div>
+  useEffect(() => {
+    if (!id || isLoading || products.some((item) => item.id === id)) {
+      setFallbackProduct(null)
+      setFallbackLoading(false)
+      return
+    }
+    let active = true
+    setFallbackLoading(true)
+    void api<{ product: ApiProductRow }>(`/products/${encodeURIComponent(id)}`)
+      .then(({ product: row }) => { if (active) setFallbackProduct(mapProduct(row)) })
+      .catch(() => { if (active) setFallbackProduct(null) })
+      .finally(() => { if (active) setFallbackLoading(false) })
+    return () => { active = false }
+  }, [id, isLoading, products])
 
-  const product = products.find((item) => item.id === id)
+  if (isLoading || fallbackLoading) return <div className="product-not-found" role="status">Loading product…</div>
+
+  const product = products.find((item) => item.id === id) ?? fallbackProduct
   if (!product) {
     return (
       <div className="product-not-found">

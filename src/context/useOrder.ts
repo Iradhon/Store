@@ -3,9 +3,11 @@ import type { Order } from '../types'
 
 export interface OrderContextType {
   orders: Order[]
+  total: number
   isLoading: boolean
   error: string | null
   refresh: () => Promise<void>
+  loadMore: () => Promise<void>
   getOrder: (orderId: string) => Order | undefined
 }
 

@@ -1,10 +1,11 @@
-import { useId, useMemo, useRef, useState, useEffect, type FormEvent, type KeyboardEvent } from 'react'
+import { useId, useRef, useState, useEffect, type FormEvent, type KeyboardEvent } from 'react'
 import { ArrowRight, ChevronDown, Filter, RotateCcw, Search } from 'lucide-react'
 import { Link, useSearchParams } from 'react-router-dom'
 import type { LucideIcon } from 'lucide-react'
 import type { Product } from '../types'
 import { useCart } from '../context/useCart'
-import { useCatalog } from '../context/useCatalog'
+import { api } from '../services/api'
+import { searchPublishedProducts } from '../services/productService'
 import ProductCard from './ProductCard'
 import { getAddToCartFeedback } from '../lib/cartFeedback'
 import './styles/product.css'
@@ -150,20 +151,22 @@ function FilterDropdown({ label, value, options, onChange, icon: Icon }: FilterD
   )
 }
 
-const INITIAL_PAGE_SIZE = 8
-const PAGE_SIZE_INCREMENT = 4
+const PAGE_SIZE = 8
 
 export default function Products() {
   const [searchParams, setSearchParams] = useSearchParams()
   const initialSearchParam = searchParams.get('search') ?? ''
 
-  const { products: allProducts, isLoading, error } = useCatalog()
   const [search, setSearch] = useState(initialSearchParam)
   const [prevSearchParam, setPrevSearchParam] = useState(initialSearchParam)
   const [category, setCategory] = useState('')
   const [sort, setSort] = useState<ProductSort>('newest')
-  const [visibleCount, setVisibleCount] = useState(INITIAL_PAGE_SIZE)
-  const [prevFilterKey, setPrevFilterKey] = useState(`${search}|${category}|${sort}`)
+  const [products, setProducts] = useState<Product[]>([])
+  const [total, setTotal] = useState(0)
+  const [page, setPage] = useState(1)
+  const [categories, setCategories] = useState<string[]>([])
+  const [isLoading, setIsLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
   const [addedNotification, setAddedNotification] = useState<string | null>(null)
   const [notificationTone, setNotificationTone] = useState<'success' | 'alert'>('success')
 
@@ -171,39 +174,36 @@ export default function Products() {
   if (prevSearchParam !== initialSearchParam) {
     setPrevSearchParam(initialSearchParam)
     setSearch(initialSearchParam)
+    setPage(1)
+    setProducts([])
   }
 
-  // Reset pagination during render if search/filter changes
-  const currentFilterKey = `${search}|${category}|${sort}`
-  if (prevFilterKey !== currentFilterKey) {
-    setPrevFilterKey(currentFilterKey)
-    setVisibleCount(INITIAL_PAGE_SIZE)
-  }
+  useEffect(() => {
+    let active = true
+    void api<{ categories: Array<{ name: string }> }>('/categories')
+      .then(({ categories: rows }) => { if (active) setCategories(rows.map((row) => row.name)) })
+      .catch(() => { if (active) setCategories([]) })
+    return () => { active = false }
+  }, [])
 
-  const categories = useMemo(
-    () => [...new Set(allProducts.map((product) => product.category))],
-    [allProducts],
-  )
-
-  const filteredProducts = useMemo(() => {
-    const normalizedSearch = search.trim().toLowerCase()
-
-    return allProducts
-      .filter((product) => {
-        const matchesSearch =
-          normalizedSearch.length === 0 ||
-          product.name.toLowerCase().includes(normalizedSearch) ||
-          product.category.toLowerCase().includes(normalizedSearch)
-        const matchesCategory = category.length === 0 || product.category === category
-
-        return matchesSearch && matchesCategory
-      })
-      .sort((first, second) => {
-        if (sort === 'price-ascending') return first.priceMinor - second.priceMinor
-        if (sort === 'price-descending') return second.priceMinor - first.priceMinor
-        return Date.parse(second.createdAt) - Date.parse(first.createdAt)
-      })
-  }, [allProducts, search, category, sort])
+  useEffect(() => {
+    let active = true
+    setIsLoading(true)
+    setError(null)
+    const timer = window.setTimeout(() => {
+      void searchPublishedProducts({ page, limit: PAGE_SIZE, search, category, sort })
+        .then((result) => {
+          if (!active) return
+          setProducts((current) => page === 1 ? result.products : [...current, ...result.products])
+          setTotal(result.total)
+        })
+        .catch(() => {
+          if (active) setError('Products could not be loaded. Check your connection and try again.')
+        })
+        .finally(() => { if (active) setIsLoading(false) })
+    }, search.trim() ? 250 : 0)
+    return () => { active = false; window.clearTimeout(timer) }
+  }, [page, search, category, sort])
 
   const { addToCart } = useCart()
 
@@ -213,6 +213,8 @@ export default function Products() {
 
   function handleClearSearch() {
     setSearch('')
+    setPage(1)
+    setProducts([])
     if (searchParams.has('search')) {
       const next = new URLSearchParams(searchParams)
       next.delete('search')
@@ -230,11 +232,10 @@ export default function Products() {
   }
 
   function handleLoadMore() {
-    setVisibleCount((prev) => Math.min(prev + PAGE_SIZE_INCREMENT, filteredProducts.length))
+    if (!isLoading && products.length < total) setPage((current) => current + 1)
   }
 
-  const visibleProducts = filteredProducts.slice(0, visibleCount)
-  const hasMore = visibleCount < filteredProducts.length
+  const hasMore = products.length < total
 
   return (
     <section className="product-directory">
@@ -261,7 +262,7 @@ export default function Products() {
               <input
                 type="search"
                 value={search}
-                onChange={(event) => setSearch(event.target.value)}
+                onChange={(event) => { setSearch(event.target.value); setPage(1); setProducts([]) }}
                 placeholder="Search products..."
                 aria-label="Search products"
               />
@@ -282,7 +283,7 @@ export default function Products() {
             <FilterDropdown
               label="Filter by category"
               value={category}
-              onChange={setCategory}
+              onChange={(value) => { setCategory(value); setPage(1); setProducts([]) }}
               icon={Filter}
               options={[
                 { value: '', label: 'All Categories' },
@@ -296,7 +297,7 @@ export default function Products() {
               label="Sort products"
               value={sort}
               onChange={(value) => {
-                if (isProductSort(value)) setSort(value)
+                if (isProductSort(value)) { setSort(value); setPage(1); setProducts([]) }
               }}
               options={[
                 { value: 'newest', label: 'Newest' },
@@ -307,14 +308,14 @@ export default function Products() {
           </div>
         </div>
 
-        {isLoading ? (
+        {isLoading && products.length === 0 ? (
           <p role="status">Loading products…</p>
-        ) : error ? (
+        ) : error && products.length === 0 ? (
           <p role="alert">{error}</p>
-        ) : visibleProducts.length > 0 ? (
+        ) : products.length > 0 ? (
           <>
             <div className="product-directory__grid">
-              {visibleProducts.map((product) => (
+              {products.map((product) => (
                 <ProductCard
                   key={product.id}
                   product={product}
@@ -329,12 +330,13 @@ export default function Products() {
                   type="button"
                   className="product-load-more__btn"
                   onClick={handleLoadMore}
+                  disabled={isLoading}
                 >
                   <span>Load More Products</span>
                   <RotateCcw size={16} className="product-load-more__icon" />
                 </button>
                 <p className="product-load-more__count">
-                  Showing {visibleProducts.length} of {filteredProducts.length} products
+                  Showing {products.length} of {total} products{isLoading ? ' · Loading more…' : ''}
                 </p>
               </div>
             )}
@@ -361,7 +363,7 @@ export default function Products() {
                 Clear filters
               </button>
             )}
-            {!search && !category && (
+          {!search && !category && (
               <Link className="product-empty-state__link" to="/">
                 Return to Home
                 <ArrowRight size={16} aria-hidden="true" />

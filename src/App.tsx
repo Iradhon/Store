@@ -56,6 +56,7 @@ function App() {
                       <Route path="products" element={<AdminCatalog />} />
                       <Route path="categories" element={<AdminCategories />} />
                       <Route path="orders" element={<AdminOrders />} />
+                      <Route path="orders/:orderId" element={<OrderDetails />} />
                       <Route path="customers" element={<AdminCustomers />} />
                     </Route>
                   </Route>
