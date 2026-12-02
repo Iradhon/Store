@@ -29,6 +29,35 @@ catalogRouter.get('/products', asyncHandler(async (request, response) => {
   response.json({ products: data ?? [], page: query.page, limit: query.limit, total: count ?? 0 })
 }))
 
+catalogRouter.get('/products/featured', asyncHandler(async (_request, response) => {
+  const client = createPublicClient()
+  const { data: featured, error: featuredError } = await client.from('products')
+    .select('*')
+    .eq('is_published', true)
+    .eq('featured', true)
+    .order('created_at', { ascending: false })
+    .limit(4)
+
+  if (featuredError) throw new HttpError(503, 'CATALOG_UNAVAILABLE', 'Featured products could not be loaded.')
+  if ((featured ?? []).length === 4) {
+    response.json({ products: featured })
+    return
+  }
+
+  // Keep the home page useful before products have been explicitly featured,
+  // and fill any gaps when fewer than four featured products are available.
+  const { data: latest, error: latestError } = await client.from('products')
+    .select('*')
+    .eq('is_published', true)
+    .order('created_at', { ascending: false })
+    .limit(4)
+
+  if (latestError) throw new HttpError(503, 'CATALOG_UNAVAILABLE', 'Products could not be loaded.')
+  const featuredIds = new Set((featured ?? []).map((product) => product.id))
+  const products = [...(featured ?? []), ...(latest ?? []).filter((product) => !featuredIds.has(product.id))].slice(0, 4)
+  response.json({ products })
+}))
+
 catalogRouter.get('/products/:id', asyncHandler(async (request, response) => {
   const { data, error } = await createPublicClient().from('products').select('*').eq('id', routeParam(request.params.id)).eq('is_published', true).maybeSingle()
   if (error) throw new HttpError(503, 'CATALOG_UNAVAILABLE', 'The product could not be loaded.')

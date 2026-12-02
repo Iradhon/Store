@@ -78,18 +78,32 @@ export default function OrderDetails() {
         <div className="order-details-grid">
           <div className="order-info-cards">
             <section className="order-card">
-              <div className="order-card__header"><MapPin size={18} /><h2>Shipping Address</h2></div>
-              <p className="order-card__name">{order.shippingAddress.fullName}</p>
-              <p>{order.shippingAddress.street}</p>
-              <p>{order.shippingAddress.city}, {order.shippingAddress.state} {order.shippingAddress.zipCode}</p>
-              <p>{order.shippingAddress.country}</p>
+              <div className="order-card__header"><MapPin size={18} /><h2>{order.orderType === 'pickup' ? 'Pickup details' : 'Shipping Address'}</h2></div>
+              {order.orderType === 'pickup' ? (
+                <>
+                  <p className="order-card__name">Store pickup</p>
+                  <p>We will call {order.shippingAddress.fullName} at {order.shippingAddress.phone} when your order is ready.</p>
+                </>
+              ) : (
+                <>
+                  <p className="order-card__name">{order.shippingAddress.fullName}</p>
+                  {order.shippingAddress.phone && <p>Phone: <a href={`tel:${order.shippingAddress.phone.replace(/[^\d+]/g, '')}`}>{order.shippingAddress.phone}</a></p>}
+                  {order.shippingAddress.deliveryType && <p>Delivery type: {order.shippingAddress.deliveryType === 'rifan' ? 'Rifan' : order.shippingAddress.deliveryType === 'bus' ? 'Bus' : 'Motorcycle'}</p>}
+                  {order.shippingAddress.deliveryArea && <p>Delivery area: {order.shippingAddress.deliveryArea}</p>}
+                  <p>{order.shippingAddress.street}</p>
+                  {order.shippingAddress.latitude !== undefined && order.shippingAddress.longitude !== undefined && <p><a href={`https://www.openstreetmap.org/?mlat=${order.shippingAddress.latitude}&mlon=${order.shippingAddress.longitude}#map=18/${order.shippingAddress.latitude}/${order.shippingAddress.longitude}`} target="_blank" rel="noreferrer">Open delivery pin on map</a></p>}
+                  {order.deliveryInstructions && <p><strong>Delivery instructions:</strong> {order.deliveryInstructions}</p>}
+                  {[order.shippingAddress.city, order.shippingAddress.state, order.shippingAddress.zipCode].filter(Boolean).join(', ') && <p>{[order.shippingAddress.city, order.shippingAddress.state, order.shippingAddress.zipCode].filter(Boolean).join(', ')}</p>}
+                  {order.shippingAddress.country && <p>{order.shippingAddress.country}</p>}
+                </>
+              )}
             </section>
 
             <section className="order-card">
               <div className="order-card__header"><CreditCard size={18} /><h2>Order Status</h2></div>
               <p>Payment: <strong>{order.paymentStatus.replaceAll('_', ' ')}</strong></p>
               <p>Fulfillment: <strong>{order.fulfillmentStatus.replaceAll('_', ' ')}</strong></p>
-              {order.shippingMethod && <p>Delivery method: {order.shippingMethod}</p>}
+              {order.shippingMethod && <p>Order type: {order.orderType === 'pickup' ? 'Store pickup' : 'Delivery'}</p>}
             </section>
           </div>
 
@@ -109,7 +123,7 @@ export default function OrderDetails() {
             </div>
             <div className="order-totals-breakdown">
               <div className="totals-row"><span>Subtotal</span><span>{formatMoney(order.subtotalMinor, order.currency)}</span></div>
-              <div className="totals-row"><span>Shipping</span><span>{formatMoney(order.shippingMinor, order.currency)}</span></div>
+              <div className="totals-row"><span>{order.orderType === 'pickup' ? 'Pickup fee' : 'Shipping'}</span><span>{order.shippingMinor === 0 ? 'Free' : formatMoney(order.shippingMinor, order.currency)}</span></div>
               <div className="totals-row"><span>Tax</span><span>{formatMoney(order.taxMinor, order.currency)}</span></div>
               <div className="totals-divider" />
               <div className="totals-row totals-row--final"><span>Order Total</span><span>{formatMoney(order.totalMinor, order.currency)}</span></div>

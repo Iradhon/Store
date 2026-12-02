@@ -1,5 +1,5 @@
 import { Navigate, NavLink, Outlet, useLocation } from 'react-router-dom'
-import { Boxes, LayoutDashboard, ShoppingCart, Tag, UsersRound } from 'lucide-react'
+import { Boxes, LayoutDashboard, ShoppingCart, Tag, Truck, UsersRound } from 'lucide-react'
 import { useAuth } from '../context/useAuth'
 import './styles/admin.css'
 
@@ -9,6 +9,7 @@ const links = [
   { to: '/admin/orders', label: 'Orders', icon: ShoppingCart },
   { to: '/admin/customers', label: 'Customers', icon: UsersRound },
   { to: '/admin/categories', label: 'Categories', icon: Tag },
+  { to: '/admin/delivery', label: 'Delivery', icon: Truck },
 ]
 
 export default function AdminLayout() {

@@ -1,11 +1,12 @@
 .product-detail-page {
   margin-top: 4rem;
-  padding: 2rem 1.25rem 6rem;
+  padding: 0.1rem 1.25rem 6rem;
 }
 
 .product-detail__container {
   width: 100%;
   max-width: 80rem;
+  transform: scale(0.9);
   margin: 0 auto;
 }
 

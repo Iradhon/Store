@@ -141,10 +141,15 @@ export function CartProvider({ children }: { children: ReactNode }) {
       }
     }
 
-    if (userId) {
-      persistQueue.current = persistQueue.current.catch(() => undefined).then(synchronize)
-    } else void synchronize()
-    return () => { requestSequence.current += 1 }
+    const syncTimer = window.setTimeout(() => {
+      if (userId) {
+        persistQueue.current = persistQueue.current.catch(() => undefined).then(synchronize)
+      } else void synchronize()
+    }, 250)
+    return () => {
+      window.clearTimeout(syncTimer)
+      requestSequence.current += 1
+    }
   }, [cartUserId, isAuthLoading, items, userId])
 
   useEffect(() => {

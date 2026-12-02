@@ -22,3 +22,10 @@ export function createUserClient(accessToken: string): SupabaseClient<Database> 
     global: { headers: { Authorization: `Bearer ${accessToken}` } },
   })
 }
+
+export function createServiceClient(): SupabaseClient<Database> {
+  if (!env.SUPABASE_SERVICE_ROLE_KEY) {
+    throw new Error('SUPABASE_SERVICE_ROLE_KEY is required for payment operations.')
+  }
+  return createClient<Database>(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, { auth: authOptions })
+}

@@ -13,6 +13,7 @@ import AdminDashboard from './component/AdminDashboard'
 import AdminCategories from './component/AdminCategories'
 import AdminOrders from './component/AdminOrders'
 import AdminCustomers from './component/AdminCustomers'
+import AdminDelivery from './component/AdminDelivery'
 import AccountLayout from './component/AccountLayout'
 import AccountOverview from './component/AccountOverview'
 import AccountWishlist from './component/AccountWishlist'
@@ -34,6 +35,7 @@ function App() {
             <OrderProvider>
               <BrowserRouter>
                 <Routes>
+                  <Route path="/auth" element={<Auth />} />
                   <Route path="/" element={<Main />}>
                     <Route index element={<Home />} />
                     <Route path="products" element={<Products />} />
@@ -42,7 +44,6 @@ function App() {
                     <Route path="checkout" element={<Checkout />} />
                     <Route path="orders" element={<Orders />} />
                     <Route path="orders/:orderId" element={<OrderDetails />} />
-                    <Route path="auth" element={<Auth />} />
                     <Route path="account" element={<AccountLayout />}>
                       <Route index element={<AccountOverview />} />
                       <Route path="orders" element={<div className="account-orders"><Orders /></div>} />
@@ -58,6 +59,7 @@ function App() {
                       <Route path="orders" element={<AdminOrders />} />
                       <Route path="orders/:orderId" element={<OrderDetails />} />
                       <Route path="customers" element={<AdminCustomers />} />
+                      <Route path="delivery" element={<AdminDelivery />} />
                     </Route>
                   </Route>
                 </Routes>

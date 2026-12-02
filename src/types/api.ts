@@ -21,6 +21,18 @@ export interface ApiProductRow {
 
 export interface ApiCategory { id: string; name: string; created_at: string }
 
+export type ApiDeliveryType = 'motorcycle' | 'rifan' | 'bus'
+
+export interface ApiDeliveryLocation {
+  id: string
+  name: string
+  fee_minor: number | string
+  delivery_type: ApiDeliveryType
+  is_available?: boolean
+  created_at?: string
+  updated_at?: string
+}
+
 export interface ApiAddress {
   id: string
   user_id: string
@@ -56,6 +68,8 @@ export interface ApiOrderRow {
   user_id: string
   shipping_address: Json
   shipping_method: string | null
+  order_type?: 'delivery' | 'pickup'
+  delivery_instructions?: string | null
   currency: string
   subtotal_minor: number | string
   shipping_minor: number | string

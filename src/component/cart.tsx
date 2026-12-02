@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { ArrowRight, ArrowLeft, ShoppingBag, Trash2, Minus, Plus } from 'lucide-react'
+import { ArrowRight, LoaderCircle, ShoppingBag, Trash2, Minus, Plus } from 'lucide-react'
 import { useCart } from '../context/useCart'
 import { formatMoney } from '../lib/money'
 import './styles/cart.css'
@@ -17,8 +17,9 @@ export default function Cart() {
     removeFromCart,
     clearCart,
   } = useCart()
+  const subtotalEntries = Object.entries(subtotalMinorByCurrency)
 
-  if (isCatalogLoading) {
+  if (isCatalogLoading && items.length === 0) {
     return <section className="cart-page" role="status">Checking your cart against the current catalog…</section>
   }
 
@@ -44,8 +45,7 @@ export default function Cart() {
       <div className="cart-container">
         <div className="cart-header">
           <div>
-            <h1 id="cart-heading" className="cart-title">Shopping Cart</h1>
-            <p className="cart-subtitle">{totalItemsCount} {totalItemsCount === 1 ? 'item' : 'items'}</p>
+            <h1 id="cart-heading" className="cart-title">Shopping Cart ({totalItemsCount} {totalItemsCount === 1 ? 'item' : 'items'})</h1>
           </div>
           <button type="button" className="cart-clear-btn" onClick={clearCart} aria-label="Clear all items from cart">
             <Trash2 size={16} />
@@ -53,6 +53,7 @@ export default function Cart() {
           </button>
         </div>
 
+        {isCatalogLoading && <p className="cart-validation-status" role="status"><LoaderCircle size={15} aria-hidden="true" /> Checking current stock and prices…</p>}
         {cartNotice && <p className="cart-notice" role="status">{cartNotice} <button type="button" onClick={clearCartNotice}>Dismiss</button></p>}
         {catalogError && <p className="cart-notice" role="alert">The catalog could not be refreshed. Product prices and availability may have changed.</p>}
 
@@ -101,29 +102,36 @@ export default function Cart() {
               })}
             </div>
 
-            <div className="cart-items-footer">
-              <Link to="/products" className="cart-continue-btn"><ArrowLeft size={16} /><span>Continue Shopping</span></Link>
-            </div>
           </div>
 
-          <aside className="cart-summary-section" aria-label="Cart Summary">
+          <aside className="cart-summary-section" aria-label="Order Summary">
             <div className="cart-summary-card">
-              <h2 className="cart-summary-title">Cart Summary</h2>
+              <h2 className="cart-summary-title">Order Summary</h2>
               <div className="cart-breakdown">
-                {Object.entries(subtotalMinorByCurrency).map(([currency, amountMinor]) => (
+                {subtotalEntries.map(([currency, amountMinor]) => (
                   <div className="cart-breakdown__row" key={currency}>
-                    <span>Current catalog subtotal ({currency})</span>
+                    <span>{subtotalEntries.length > 1 ? `Subtotal (${currency})` : 'Subtotal'}</span>
+                    <span>{formatMoney(amountMinor, currency)}</span>
+                  </div>
+                ))}
+                <div className="cart-breakdown__row">
+                  <span>Shipping</span>
+                  <span>Calculated at checkout</span>
+                </div>
+                <div className="cart-breakdown__divider" />
+                {subtotalEntries.map(([currency, amountMinor]) => (
+                  <div className="cart-breakdown__total" key={currency}>
+                    <span>{subtotalEntries.length > 1 ? `Total before shipping (${currency})` : 'Total'}</span>
                     <span>{formatMoney(amountMinor, currency)}</span>
                   </div>
                 ))}
               </div>
-              <p className="cart-checkout-note">
-                Shipping, tax, and final prices depend on the launch market. Checkout is disabled until those rules and a payment provider are configured.
-              </p>
               <Link to="/checkout" className="cart-checkout-btn">
-                <span>Continue to Checkout</span>
+                <span>Proceed to Checkout</span>
                 <ArrowRight size={18} />
               </Link>
+              <Link to="/products" className="cart-continue-shopping-btn">Continue Shopping</Link>
+              <p className="cart-checkout-note">Shipping will be confirmed before payment. No order is placed from the cart.</p>
             </div>
           </aside>
         </div>

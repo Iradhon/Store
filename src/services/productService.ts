@@ -29,6 +29,11 @@ export async function getPublishedProducts(): Promise<Product[]> {
   return result.products.map(mapProduct)
 }
 
+export async function getFeaturedProducts(): Promise<Product[]> {
+  const result = await api<{ products: ProductRow[] }>('/products/featured')
+  return result.products.map(mapProduct)
+}
+
 export async function searchPublishedProducts(input: { page: number; limit: number; search: string; category: string; sort: string }) {
   const params = new URLSearchParams({ page: String(input.page), limit: String(input.limit), sort: input.sort })
   if (input.search.trim()) params.set('search', input.search.trim())

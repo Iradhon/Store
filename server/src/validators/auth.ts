@@ -12,7 +12,14 @@ export const signInSchema = z.object({
 }).strict()
 
 export const emailSchema = z.object({ email: z.string().trim().email().max(320) }).strict()
-export const passwordSchema = z.object({ password: z.string().min(8).max(128) }).strict()
+export const recoveryCodeSchema = z.object({
+  email: z.string().trim().email().max(320),
+  token: z.string().trim().regex(/^\d{6,10}$/),
+}).strict()
+export const passwordSchema = z.object({
+  password: z.string().min(8).max(128),
+  signOutAfterUpdate: z.boolean().optional(),
+}).strict()
 export const sessionSchema = z.object({
   accessToken: z.string().min(20).max(8192),
   refreshToken: z.string().min(20).max(8192),

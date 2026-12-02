@@ -35,7 +35,7 @@ export default function AccountProfile() {
     setPasswordMessage(null)
     setPasswordError(null)
     if (newPassword.length < 8) {
-      setPasswordError('Your password must be at least 8 characters long.')
+      setPasswordError('Use at least 8 characters for your new password.')
       return
     }
     if (newPassword !== confirmPassword) {
@@ -83,6 +83,7 @@ export default function AccountProfile() {
           <label className="account-form__field">
             New password
             <input autoComplete="new-password" minLength={8} required type="password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} />
+            <small className="account-muted">Use at least 8 characters. A longer passphrase is even stronger.</small>
           </label>
           <label className="account-form__field">
             Confirm password

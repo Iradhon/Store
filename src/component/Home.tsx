@@ -1,10 +1,10 @@
-import { useState } from 'react'
-import { ArrowRight } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { ArrowRight, RefreshCw, Shield, ShoppingBag, Truck } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import type { Product } from '../types'
 import { useCart } from '../context/useCart'
-import { useCatalog } from '../context/useCatalog'
 import { getAddToCartFeedback } from '../lib/cartFeedback'
+import { getFeaturedProducts } from '../services/productService'
 import ProductCard from './ProductCard'
 import './styles/home.css'
 import './styles/product.css'
@@ -12,10 +12,21 @@ import './styles/product.css'
 function Home() {
   const [toastMessage, setToastMessage] = useState<string | null>(null)
   const [toastTone, setToastTone] = useState<'success' | 'alert'>('success')
-  const { products, isLoading, error } = useCatalog()
   const { addToCart } = useCart()
+  const [featuredProducts, setFeaturedProducts] = useState<Product[]>([])
+  const [isLoadingFeatured, setIsLoadingFeatured] = useState(true)
+  const [featuredError, setFeaturedError] = useState<string | null>(null)
 
-  const featuredProducts = products.filter((product) => product.featured).slice(0, 4)
+  useEffect(() => {
+    let active = true
+    void getFeaturedProducts()
+      .then((products) => { if (active) setFeaturedProducts(products) })
+      .catch((cause) => {
+        if (active) setFeaturedError(cause instanceof Error ? cause.message : 'Featured products could not be loaded.')
+      })
+      .finally(() => { if (active) setIsLoadingFeatured(false) })
+    return () => { active = false }
+  }, [])
 
   function handleAddToCart(product: Product) {
     const feedback = getAddToCartFeedback(product, 1, addToCart(product, 1))
@@ -53,6 +64,39 @@ function Home() {
         </div>
       </section>
 
+      <section className="home-features" aria-label="Shopping benefits">
+        <ul className="home-container home-features__grid">
+          <li className="home-feature">
+            <span className="home-feature__icon" aria-hidden="true"><Truck /></span>
+            <span className="home-feature__content">
+              <span className="home-feature__title">Shipping</span>
+              <span className="home-feature__text">On all orders</span>
+            </span>
+          </li>
+          <li className="home-feature">
+            <span className="home-feature__icon" aria-hidden="true"><Shield /></span>
+            <span className="home-feature__content">
+              <span className="home-feature__title">Secure Payments</span>
+              <span className="home-feature__text">Protected checkout</span>
+            </span>
+          </li>
+          <li className="home-feature">
+            <span className="home-feature__icon" aria-hidden="true"><ShoppingBag /></span>
+            <span className="home-feature__content">
+              <span className="home-feature__title">Quality Products</span>
+              <span className="home-feature__text">Curated selection</span>
+            </span>
+          </li>
+          <li className="home-feature">
+            <span className="home-feature__icon" aria-hidden="true"><RefreshCw /></span>
+            <span className="home-feature__content">
+              <span className="home-feature__title">Easy Returns</span>
+              <span className="home-feature__text">15-day guarantee</span>
+            </span>
+          </li>
+        </ul>
+      </section>
+
       <section className="products">
         <div className="featured-header">
           <h2 className="product-title">Featured Products</h2>
@@ -61,13 +105,13 @@ function Home() {
             <ArrowRight strokeWidth={2.5} />
           </Link>
         </div>
-        {isLoading && <p role="status">Loading products…</p>}
-        {error && <p role="alert">{error}</p>}
-        {!isLoading && !error && featuredProducts.length === 0 && (
+        {isLoadingFeatured && <p role="status">Loading products…</p>}
+        {featuredError && <p role="alert">{featuredError}</p>}
+        {!isLoadingFeatured && !featuredError && featuredProducts.length === 0 && (
           <p>No featured products are currently published.</p>
         )}
         <div className="product-grid">
-          {!isLoading && !error && featuredProducts.map((product) => (
+          {!isLoadingFeatured && !featuredError && featuredProducts.map((product) => (
             <ProductCard
               key={product.id}
               product={product}

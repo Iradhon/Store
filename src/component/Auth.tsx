@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useLocation } from 'react-router-dom'
 import {
   Lock,
@@ -14,26 +14,51 @@ import {
 import { useAuth } from '../context/useAuth'
 import './styles/auth.css'
 
+function formatCooldown(seconds: number) {
+  const minutes = Math.floor(seconds / 60)
+  const remainingSeconds = seconds % 60
+  return minutes > 0
+    ? minutes + 'm ' + String(remainingSeconds).padStart(2, '0') + 's'
+    : remainingSeconds + 's'
+}
+
 export default function Auth() {
   const [mode, setMode] = useState<'signin' | 'signup' | 'reset'>('signin')
   const [email, setEmail] = useState('')
+  const [recoveryCode, setRecoveryCode] = useState('')
   const [password, setPassword] = useState('')
   const [fullName, setFullName] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [successMessage, setSuccessMessage] = useState<string | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const [cooldownRemaining, setCooldownRemaining] = useState(0)
+  const [resetRequestSent, setResetRequestSent] = useState(false)
 
-  const { user, isLoading: isAuthLoading, isConfigured, signIn, signUp, requestPasswordReset, updatePassword, signOut } = useAuth()
+  const { user, isLoading: isAuthLoading, isConfigured, passwordRecoveryStatus, passwordRecoveryError, passwordRecoveryCanRetry, clearPasswordRecovery, signIn, signUp, requestPasswordReset, verifyPasswordResetCode, updatePassword, signOut } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
+
+  useEffect(() => {
+    if (cooldownRemaining <= 0) return
+    const timer = window.setTimeout(() => {
+      setCooldownRemaining((remaining) => Math.max(0, remaining - 1))
+    }, 1000)
+    return () => window.clearTimeout(timer)
+  }, [cooldownRemaining])
 
   // Find redirect destination or default to home
   const from = (location.state as { from?: string })?.from || '/'
 
-  const isPasswordRecovery = new URLSearchParams(location.search).get('reset') === '1' && Boolean(user)
+  const hasResetQuery = new URLSearchParams(location.search).get('reset') === '1'
+  const isPasswordRecoveryRequested = hasResetQuery || passwordRecoveryStatus !== 'none'
+  const isPasswordRecovery = Boolean(user) && (
+    passwordRecoveryStatus === 'active'
+    || (passwordRecoveryStatus === 'none' && hasResetQuery)
+  )
 
   async function handlePasswordReset() {
+    if (cooldownRemaining > 0) return
     if (!email.trim()) {
       setErrorMessage('Enter your email address first.')
       return
@@ -41,35 +66,62 @@ export default function Auth() {
 
     setErrorMessage(null)
     setSuccessMessage(null)
+    setResetRequestSent(false)
     setIsSubmitting(true)
     const result = await requestPasswordReset(email)
     setIsSubmitting(false)
     if (!result.success) {
-      setErrorMessage(result.error || 'Could not send the password reset email.')
+      if (result.code === 'EMAIL_RATE_LIMITED') {
+        setErrorMessage('The email service has reached its sending limit. This affects reset emails to all addresses, so changing the email will not help. Try again later or configure custom SMTP in Supabase.')
+      } else if (result.code === 'RATE_LIMITED') {
+        setErrorMessage('Too many account requests came from this network recently. The cooldown applies to all email addresses; please wait for it to finish.')
+      } else {
+        setErrorMessage(result.error || 'Could not send the password reset email.')
+      }
+      if (result.retryAfterSeconds) setCooldownRemaining(Math.max(1, Math.min(3600, result.retryAfterSeconds)))
       return
     }
-    setSuccessMessage('If an account exists for that address, a password reset email has been sent.')
+    setSuccessMessage('If an account exists for that address, a password reset code has been sent.')
+    setResetRequestSent(true)
+  }
+
+  async function handleRecoveryCodeSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    if (cooldownRemaining > 0) return
+    setErrorMessage(null)
+    setSuccessMessage(null)
+    setIsSubmitting(true)
+    const result = await verifyPasswordResetCode(email, recoveryCode)
+    setIsSubmitting(false)
+    if (!result.success) {
+      setErrorMessage(result.error || 'The reset code could not be verified.')
+      if (result.retryAfterSeconds) setCooldownRemaining(Math.max(1, Math.min(3600, result.retryAfterSeconds)))
+      return
+    }
+    setRecoveryCode('')
   }
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
+    if (cooldownRemaining > 0) return
     setErrorMessage(null)
     setSuccessMessage(null)
     setIsSubmitting(true)
 
     try {
       if (isPasswordRecovery) {
-        if (password.length < 8) {
-          setErrorMessage('Your new password must be at least 8 characters.')
-          setIsSubmitting(false)
-          return
-        }
-        const result = await updatePassword(password)
+        const result = await updatePassword(password, true)
         if (!result.success) {
-          setErrorMessage(result.error || 'Failed to update your password.')
+          setErrorMessage(result.retryAfterSeconds ? 'Too many account requests. Please wait before trying again.' : result.error || 'Failed to update your password.')
+          if (result.retryAfterSeconds) setCooldownRemaining(Math.max(1, Math.min(3600, result.retryAfterSeconds)))
           setIsSubmitting(false)
         } else {
-          await signOut()
+          setPassword('')
+          setRecoveryCode('')
+          setResetRequestSent(false)
+          setMode('signin')
+          setIsSubmitting(false)
+          setSuccessMessage('Password updated. Sign in with your new password.')
           navigate('/auth', { replace: true })
         }
       } else if (mode === 'reset') {
@@ -77,7 +129,8 @@ export default function Auth() {
       } else if (mode === 'signin') {
         const result = await signIn(email, password)
         if (!result.success) {
-          setErrorMessage(result.error || 'Failed to sign in. Please verify your credentials.')
+          setErrorMessage(result.retryAfterSeconds ? 'Too many account requests. Please wait before trying again.' : result.error || 'Failed to sign in. Please verify your credentials.')
+          if (result.retryAfterSeconds) setCooldownRemaining(Math.max(1, Math.min(3600, result.retryAfterSeconds)))
           setIsSubmitting(false)
         } else {
           setSuccessMessage('Welcome back! Redirecting...')
@@ -88,7 +141,8 @@ export default function Auth() {
       } else {
         const result = await signUp(email, password, fullName)
         if (!result.success) {
-          setErrorMessage(result.error || 'Failed to create account. Please try again.')
+          setErrorMessage(result.retryAfterSeconds ? 'Too many account requests. Please wait before trying again.' : result.error || 'Failed to create account. Please try again.')
+          if (result.retryAfterSeconds) setCooldownRemaining(Math.max(1, Math.min(3600, result.retryAfterSeconds)))
           setIsSubmitting(false)
         } else if (result.needsEmailConfirmation) {
           setSuccessMessage('Check your email to confirm your account before signing in.')
@@ -107,12 +161,51 @@ export default function Auth() {
   }
 
   if (isAuthLoading) {
-    return <div className="auth-page" role="status">Loading account…</div>
+    return <main className="auth-page"><p role="status">Loading account…</p></main>
+  }
+
+  if (isPasswordRecoveryRequested && !isPasswordRecovery) {
+    return (
+      <main className="auth-page">
+        <div className="auth-card auth-card--signed-in">
+          <div className="auth-signed-in__icon auth-recovery__icon">
+            <AlertCircle size={36} />
+          </div>
+          <h2>Password reset link unavailable</h2>
+          <p className="auth-signed-in__email">{passwordRecoveryError ?? 'This link may have expired or already been used. Request a new link to continue.'}</p>
+          <div className="auth-signed-in__actions">
+            {passwordRecoveryCanRetry && (
+              <button
+                type="button"
+                className="auth-btn auth-btn--secondary"
+                onClick={() => window.location.reload()}
+              >
+                Retry link verification
+              </button>
+            )}
+            <button
+              type="button"
+              className="auth-btn auth-btn--primary"
+              onClick={() => {
+                clearPasswordRecovery()
+                setMode('reset')
+                setErrorMessage(null)
+                setSuccessMessage(null)
+                navigate('/auth', { replace: true })
+              }}
+            >
+              Request a new reset link
+            </button>
+            <Link to="/auth" className="auth-btn auth-btn--secondary" onClick={clearPasswordRecovery}>Return to sign in</Link>
+          </div>
+        </div>
+      </main>
+    )
   }
 
   if (user && !isPasswordRecovery) {
     return (
-      <div className="auth-page">
+      <main className="auth-page">
         <div className="auth-card auth-card--signed-in">
           <div className="auth-signed-in__icon">
             <CheckCircle2 size={40} />
@@ -135,12 +228,90 @@ export default function Auth() {
             </button>
           </div>
         </div>
-      </div>
+      </main>
+    )
+  }
+
+  if (mode === 'reset' && resetRequestSent && !isPasswordRecovery) {
+    return (
+      <main className="auth-page">
+        <div className="auth-card auth-card--signed-in">
+          <div className="auth-signed-in__icon">
+            <ShieldCheck size={36} />
+          </div>
+          <h2>Enter your reset code</h2>
+          <p className="auth-signed-in__email">
+            If an account exists for <strong>{email}</strong>, a numeric reset code will arrive by email. Enter it below. For your security, we can’t confirm whether an address is registered.
+          </p>
+          {errorMessage && (
+            <div className="auth-alert auth-alert--error" role="alert">
+              <AlertCircle size={18} />
+              <span>{errorMessage}</span>
+            </div>
+          )}
+          <form className="auth-form" onSubmit={handleRecoveryCodeSubmit}>
+            <div className="auth-field">
+              <label htmlFor="auth-recovery-code">Email verification code</label>
+              <div className="auth-input-wrap">
+                <ShieldCheck className="auth-input-icon" size={18} />
+                <input
+                  id="auth-recovery-code"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  pattern="[0-9]{6,10}"
+                  minLength={6}
+                  maxLength={10}
+                  required
+                  placeholder="Enter the code from your email"
+                  value={recoveryCode}
+                  onChange={(event) => setRecoveryCode(event.target.value.replace(/\D/g, '').slice(0, 10))}
+                  aria-describedby="auth-recovery-code-hint"
+                />
+              </div>
+              <p className="auth-field__hint" id="auth-recovery-code-hint">Enter the numeric code exactly as shown in the email.</p>
+            </div>
+            <button type="submit" className="auth-submit-btn" disabled={isSubmitting || !isConfigured || cooldownRemaining > 0}>
+              {cooldownRemaining > 0
+                ? <span>Try again in {formatCooldown(cooldownRemaining)}</span>
+                : <span>{isSubmitting ? 'Verifying code...' : 'Verify code'}</span>}
+              {!isSubmitting && cooldownRemaining === 0 && <ArrowRight size={16} />}
+            </button>
+          </form>
+          <div className="auth-signed-in__actions">
+            <button
+              type="button"
+              className="auth-btn auth-btn--secondary"
+              onClick={() => {
+                setResetRequestSent(false)
+                setRecoveryCode('')
+                setErrorMessage(null)
+                setSuccessMessage(null)
+              }}
+            >
+              Change email address
+            </button>
+            <button
+              type="button"
+              className="auth-btn auth-btn--secondary"
+              onClick={() => {
+                setResetRequestSent(false)
+                setRecoveryCode('')
+                setErrorMessage(null)
+                setSuccessMessage(null)
+                setMode('signin')
+              }}
+            >
+              Return to sign in
+            </button>
+          </div>
+        </div>
+      </main>
     )
   }
 
   return (
-    <div className="auth-page">
+    <main className="auth-page">
       <div className="auth-container">
         {/* Account service status */}
         <div className="auth-status-pill">
@@ -193,7 +364,7 @@ export default function Auth() {
               {isPasswordRecovery
                 ? 'Enter a new password for your account.'
                 : mode === 'reset'
-                  ? 'Enter your account email and we will send a password reset link.'
+                  ? 'Enter your account email and we will send a password reset code.'
                   : mode === 'signin'
                 ? 'Enter your credentials to access your account and orders.'
                 : 'Create an account to manage your profile and future orders.'}
@@ -295,14 +466,19 @@ export default function Auth() {
                   {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
                 </button>
               </div>
+              {(mode === 'signup' || isPasswordRecovery) && (
+                <p className="auth-field__hint">Use at least 8 characters. A longer passphrase is even stronger.</p>
+              )}
             </div>}
 
             <button
               type="submit"
               className="auth-submit-btn"
-              disabled={isSubmitting || !isConfigured}
+              disabled={isSubmitting || !isConfigured || cooldownRemaining > 0}
             >
-              {isSubmitting ? (
+              {cooldownRemaining > 0 ? (
+                <span>Try again in {formatCooldown(cooldownRemaining)}</span>
+              ) : isSubmitting ? (
                 <span>{isPasswordRecovery ? 'Updating Password...' : mode === 'reset' ? 'Sending Link...' : mode === 'signin' ? 'Signing In...' : 'Creating Account...'}</span>
               ) : (
                 <>
@@ -321,6 +497,6 @@ export default function Auth() {
           </div>
         </div>
       </div>
-    </div>
+    </main>
   )
 }

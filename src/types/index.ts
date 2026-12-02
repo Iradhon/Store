@@ -30,6 +30,10 @@ export interface ShippingAddress {
   state: string
   zipCode: string
   country: string
+  deliveryArea?: string
+  deliveryType?: 'motorcycle' | 'rifan' | 'bus'
+  latitude?: number
+  longitude?: number
 }
 
 export type PaymentStatus = 'not_configured' | 'pending' | 'authorized' | 'paid' | 'failed' | 'cancelled' | 'refunded'
@@ -53,6 +57,8 @@ export interface Order {
   items: OrderItem[]
   shippingAddress: ShippingAddress
   shippingMethod: string | null
+  orderType?: 'delivery' | 'pickup'
+  deliveryInstructions?: string
   currency: string
   subtotalMinor: number
   shippingMinor: number
