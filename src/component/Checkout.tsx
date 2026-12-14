@@ -446,7 +446,7 @@ export default function Checkout() {
               Rwanda phone number <span aria-hidden="true">*</span>
               <span className="checkout-input-wrap">
                 <Phone size={17} aria-hidden="true" />
-                <input type="number" autoComplete="tel" maxLength={30} minLength={7} required value={phone} onChange={(event) => setPhone(event.target.value)} placeholder="0788 123 456" />
+                <input type="tel" autoComplete="tel" maxLength={30} minLength={7} required value={phone} onChange={(event) => setPhone(event.target.value)} placeholder="0788 123 456" />
               </span>
               <span className="checkout-field__hint">MTN Mobile Money will send an approval prompt to this number.</span>
             </label>
