@@ -193,7 +193,7 @@ export default function Checkout() {
   const subtotalEntries = Object.entries(subtotalMinorByCurrency)
   const currencyList = subtotalEntries.length ? subtotalEntries : [['RWF', 0] as [string, number]]
   const isEmpty = items.length === 0
-  const deliveryEnabled = deliveryLocations.length > 0
+  const deliveryEnabled = false
   const selectedDeliveryLocation = deliveryLocations.find((location) => location.id === selectedDeliveryLocationId && location.delivery_type === deliveryType)
   const deliveryTypeOptionsWithAvailability = deliveryTypeOptions.map((option) => ({
     ...option,
@@ -385,7 +385,7 @@ export default function Checkout() {
             >
               <Truck size={31} aria-hidden="true" />
               <span className="checkout-choice__title">Delivery</span>
-              <span className="checkout-choice__description">{deliveryEnabled ? 'Choose a delivery method and destination' : 'Unavailable until a delivery price is set'}</span>
+              <span className="checkout-choice__description">Delivery is unavailable right now. Choose store pickup.</span>
             </button>
             <button
               type="button"
@@ -446,7 +446,7 @@ export default function Checkout() {
               Rwanda phone number <span aria-hidden="true">*</span>
               <span className="checkout-input-wrap">
                 <Phone size={17} aria-hidden="true" />
-                <input type="tel" autoComplete="tel" maxLength={30} minLength={7} required value={phone} onChange={(event) => setPhone(event.target.value)} placeholder="0788 123 456" />
+                <input type="number" autoComplete="tel" maxLength={30} minLength={7} required value={phone} onChange={(event) => setPhone(event.target.value)} placeholder="0788 123 456" />
               </span>
               <span className="checkout-field__hint">MTN Mobile Money will send an approval prompt to this number.</span>
             </label>

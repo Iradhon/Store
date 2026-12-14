@@ -150,6 +150,9 @@ mtnCallbackRouter.put('/:reference', callbackRateLimit, asyncHandler(async (requ
 paymentRouter.post('/initialize', paymentRateLimit, requireAuth, asyncHandler(async (request, response) => {
   const input = checkoutSchema.parse(request.body)
   const auth = authFrom(request)
+  if (input.orderType === 'delivery') {
+    throw new HttpError(503, 'DELIVERY_DISABLED', 'Delivery checkout is currently unavailable. Choose store pickup.')
+  }
   if (input.provider === 'airtel') {
     throw new HttpError(503, 'AIRTEL_NOT_CONFIGURED', 'Airtel Money payments are not available yet.')
   }
